@@ -171,7 +171,9 @@ class PythonValidator(BaseValidator):
         return validation_result
 
     def _write_code_to_file(self, row: pd.Series, code_column: str, path: str) -> None:
-        with open(f"{path}/{self._get_module_name(row[RECORD_ID_COLUMN_NAME], code_column)}.py", "w") as file:
+        file_path = f"{path}/{self._get_module_name(row[RECORD_ID_COLUMN_NAME], code_column)}.py"
+        # Ruff reads source files as UTF-8, whatever the platform's default encoding is.
+        with open(file_path, "w", encoding="utf-8") as file:
             file.write(row[code_column])
 
     @staticmethod
@@ -198,6 +200,7 @@ class PythonValidator(BaseValidator):
                 codebase_path,
             ],
             text=True,
+            encoding="utf-8",
             capture_output=True,
             check=False,
             cwd=Path.cwd(),

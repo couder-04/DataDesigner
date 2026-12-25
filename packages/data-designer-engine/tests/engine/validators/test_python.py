@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
+from typing import IO, Any
 
 import pytest
 
@@ -174,3 +176,44 @@ def test_python_linter_messages():
         refactor_msg,
     ]
     assert python_linter_messages.messages == expected_messages
+
+
+@pytest.fixture
+def cp932_default_encoding(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Use cp932 where no encoding is given, as Python does on Japanese Windows."""
+    original_run = subprocess.run
+
+    def open_cp932(file: str, mode: str = "r", **kwargs: Any) -> IO[Any]:
+        if "b" not in mode:
+            kwargs.setdefault("encoding", "cp932")
+        return open(file, mode, **kwargs)
+
+    def run_cp932(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if kwargs.get("text"):
+            kwargs.setdefault("encoding", "cp932")
+        return original_run(*args, **kwargs)
+
+    monkeypatch.setattr(python_validator_module, "open", open_cp932, raising=False)
+    monkeypatch.setattr(python_validator_module.subprocess, "run", run_cp932)
+
+
+@pytest.mark.parametrize(
+    ("code", "expected_symbols"),
+    [
+        ("# within ±0.1\ndef f(x)\n    return x\n", ["invalid-syntax"]),
+        ("# 足し算\ndef f(x)\n    return x\n", ["invalid-syntax"]),
+        ("print('✓ done')\n", []),
+        ("print(合計)\n", ["F821"]),
+    ],
+)
+def test_run_validation_does_not_depend_on_default_encoding(
+    fixture_python_validator: PythonValidator,
+    cp932_default_encoding: None,
+    code: str,
+    expected_symbols: list[str],
+) -> None:
+    """Non-ASCII code is linted as UTF-8 whatever the platform's default encoding is."""
+    output = fixture_python_validator.run_validation([{"code": code}]).data[0]
+
+    assert [message["symbol"] for message in output.python_linter_messages] == expected_symbols
+    assert output.is_valid is (expected_symbols == [])
